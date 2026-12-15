@@ -437,10 +437,19 @@ private void ReportCoverageMetric(
     string tcTotalKey,
     string tcCoverageKey)
 {
-    double coverage = (totalVisited / total) * 100;
-
     Information($"##teamcity[buildStatisticValue key='{tcVisitedKey}' value='{totalVisited}']");
     Information($"##teamcity[buildStatisticValue key='{tcTotalKey}' value='{total}']");
+
+    if (total <= 0)
+    {
+        // Nothing was measured, so there is no percentage to report. Dividing
+        // zero by zero gives NaN, which TeamCity rejects with a warning.
+        Information($"Not reporting '{tcCoverageKey}' because there was nothing to measure.");
+        return;
+    }
+
+    double coverage = (totalVisited / total) * 100;
+
     Information($"##teamcity[buildStatisticValue key='{tcCoverageKey}' value='{coverage}']");
 }
 
