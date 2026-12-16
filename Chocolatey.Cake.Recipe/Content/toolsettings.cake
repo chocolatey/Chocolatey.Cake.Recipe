@@ -53,7 +53,7 @@ public static class ToolSettings
     public static void SetToolPreprocessorDirectives(
         string amazonLambdaGlobalTool = "#tool dotnet:?package=amazon.lambda.tools&version=5.4.5",
         string gitVersionGlobalTool = "#tool dotnet:?package=GitVersion.Tool&version=5.10.1",
-        string gitVersionTool = "#tool nuget:?package=GitVersion.CommandLine&version=5.10.1",
+        string gitVersionTool = "#tool nuget:?package=GitVersion.CommandLine&version=5.12.0",
         string gitReleaseManagerGlobalTool = "#tool dotnet:?package=GitReleaseManager.Tool&version=0.20.0",
         string gitReleaseManagerTool = "#tool nuget:?package=GitReleaseManager&version=0.20.0",
         string ilMergeTool = "#tool nuget:?package=ilmerge&version=3.0.41",
