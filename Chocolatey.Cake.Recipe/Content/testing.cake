@@ -57,36 +57,11 @@ BuildParameters.Tasks.TestNUnitTask = Task("Test-NUnit")
                             + GetFiles(BuildParameters.Paths.Directories.PublishedNUnitTests + BuildParameters.IntegrationTestAssemblyFilePattern);
         }
 
-        if (BuildParameters.BuildAgentOperatingSystem == PlatformFamily.Windows && BuildParameters.ShouldRunOpenCover)
-        {
-            Information("Running OpenCover and NUnit...");
+        Information("Running NUnit...");
 
-            RequireTool(ToolSettings.OpenCoverTool, () => {
-                OpenCover(tool => {
-                    tool.NUnit3(assembliesToTest, new NUnit3Settings {
-                        Work = BuildParameters.Paths.Directories.NUnitTestResults
-                    });
-                },
-                BuildParameters.Paths.Files.TestCoverageOutputFilePath,
-                new OpenCoverSettings
-                {
-                    OldStyle = true,
-                    ReturnTargetCodeOffset = 0
-                }
-                    .WithFilter(ToolSettings.TestCoverageFilter)
-                    .ExcludeByAttribute(ToolSettings.TestCoverageExcludeByAttribute)
-                    .ExcludeByFile(ToolSettings.TestCoverageExcludeByFile));
-            });
-        }
-        else
-        {
-            Information("Running NUnit...");
-
-            // OpenCover doesn't work on anything non-windows, so let's just run NUnit by itself
-            NUnit3(assembliesToTest, new NUnit3Settings {
-                Work = BuildParameters.Paths.Directories.NUnitTestResults
-            });
-        }
+        NUnit3(assembliesToTest, new NUnit3Settings {
+            Work = BuildParameters.Paths.Directories.NUnitTestResults
+        });
     })
 ).OnError((exception) =>
 {
@@ -129,40 +104,13 @@ BuildParameters.Tasks.TestxUnitTask = Task("Test-xUnit")
                             + GetFiles(BuildParameters.Paths.Directories.PublishedxUnitTests + BuildParameters.IntegrationTestAssemblyFilePattern);
         }
 
-        if (BuildParameters.BuildAgentOperatingSystem == PlatformFamily.Windows && BuildParameters.ShouldRunOpenCover)
-        {
-            Information("Running OpenCover and xUnit...");
+        Information("Running xUnit...");
 
-            RequireTool(ToolSettings.OpenCoverTool, () => {
-                OpenCover(tool => {
-                    tool.XUnit2(assembliesToTest, new XUnit2Settings {
-                        OutputDirectory = BuildParameters.Paths.Directories.xUnitTestResults,
-                        XmlReport = true,
-                        NoAppDomain = true
-                    });
-                },
-                BuildParameters.Paths.Files.TestCoverageOutputFilePath,
-                new OpenCoverSettings
-                {
-                    OldStyle = true,
-                    ReturnTargetCodeOffset = 0
-                }
-                    .WithFilter(ToolSettings.TestCoverageFilter)
-                    .ExcludeByAttribute(ToolSettings.TestCoverageExcludeByAttribute)
-                    .ExcludeByFile(ToolSettings.TestCoverageExcludeByFile));
-            });
-        }
-        else
-        {
-            Information("Running xUnit...");
-
-            // OpenCover doesn't work on anything non-windows, so let's just run xUnit by itself
-            XUnit2(assembliesToTest, new XUnit2Settings {
-                OutputDirectory = BuildParameters.Paths.Directories.xUnitTestResults,
-                XmlReport = true,
-                NoAppDomain = true
-            });
-        }
+        XUnit2(assembliesToTest, new XUnit2Settings {
+            OutputDirectory = BuildParameters.Paths.Directories.xUnitTestResults,
+            XmlReport = true,
+            NoAppDomain = true
+        });
     })
 ).OnError((exception) =>
 {
@@ -245,7 +193,7 @@ BuildParameters.Tasks.DotNetTestTask = Task("DotNetTest")
 
             var parsedProject = ParseProject(project, BuildParameters.Configuration);
             var coverletPackage = parsedProject.GetPackage("coverlet.msbuild");
-            bool shouldAddSourceLinkArgument = false; // Set it to false by default due to OpenCover
+            bool shouldAddSourceLinkArgument = false; // Set it to false by default
 
             if (coverletPackage != null)
             {
@@ -276,32 +224,11 @@ BuildParameters.Tasks.DotNetTestTask = Task("DotNetTest")
                 coverletSettings.CoverletOutputName = parsedProject.RootNameSpace.Replace('.', '-');
                 DotNetCoreTest(project.FullPath, settings, coverletSettings);
             }
-            else if (BuildParameters.BuildAgentOperatingSystem != PlatformFamily.Windows || !BuildParameters.ShouldRunOpenCover)
+            else
             {
                 Information("Invoking Test Action..");
 
                 testAction(Context);
-            }
-            else
-            {
-                Information("Running OpenCover...");
-
-                // We can not use msbuild properties together with opencover
-                settings.ArgumentCustomization = null;
-
-                RequireTool(ToolSettings.OpenCoverTool, () => {
-                    OpenCover(testAction,
-                        BuildParameters.Paths.Files.TestCoverageOutputFilePath,
-                        new OpenCoverSettings {
-                            ReturnTargetCodeOffset = 0,
-                            OldStyle = true,
-                            Register = "user",
-                            MergeOutput = FileExists(BuildParameters.Paths.Files.TestCoverageOutputFilePath)
-                        }
-                        .WithFilter(ToolSettings.TestCoverageFilter)
-                        .ExcludeByAttribute(ToolSettings.TestCoverageExcludeByAttribute)
-                        .ExcludeByFile(ToolSettings.TestCoverageExcludeByFile));
-                });
             }
         }
 }).OnError((exception) =>
@@ -361,17 +288,12 @@ BuildParameters.Tasks.ReportUnitTestResultsTask = Task("Report-UnitTestResults")
 });
 
 BuildParameters.Tasks.ReportCodeCoverageMetricsTask = Task("Report-Code-Coverage-Metrics")
-    .IsDependentOn("Convert-OpenCoverToLcov")
     .WithCriteria(() => BuildParameters.ShouldReportCodeCoverageMetrics, "Skipping because reporting of code coverage metrics is not enabled")
     .WithCriteria(() => BuildParameters.ShouldRunTests, "Skipping because running tests is not enabled")
     .WithCriteria(() => BuildSystem.IsRunningOnTeamCity, "Skipping due to not running on TeamCity")
     .ContinueOnError() // We do not want this task to fail the build
     .Does(() => {
         var coverageFiles = GetFiles(BuildParameters.Paths.Directories.TestCoverage + "/coverlet/*.xml");
-        if (FileExists(BuildParameters.Paths.Files.TestCoverageOutputFilePath))
-        {
-            coverageFiles += BuildParameters.Paths.Files.TestCoverageOutputFilePath;
-        }
 
         double totalVisitedClasses = 0.0;
         double totalClasses = 0.0;
@@ -437,10 +359,19 @@ private void ReportCoverageMetric(
     string tcTotalKey,
     string tcCoverageKey)
 {
-    double coverage = (totalVisited / total) * 100;
-
     Information($"##teamcity[buildStatisticValue key='{tcVisitedKey}' value='{totalVisited}']");
     Information($"##teamcity[buildStatisticValue key='{tcTotalKey}' value='{total}']");
+
+    if (total <= 0)
+    {
+        // Nothing was measured, so there is no percentage to report. Dividing
+        // zero by zero gives NaN, which TeamCity rejects with a warning.
+        Information($"Not reporting '{tcCoverageKey}' because there was nothing to measure.");
+        return;
+    }
+
+    double coverage = (totalVisited / total) * 100;
+
     Information($"##teamcity[buildStatisticValue key='{tcCoverageKey}' value='{coverage}']");
 }
 
@@ -450,10 +381,6 @@ BuildParameters.Tasks.GenerateLocalCoverageReportTask = Task("Generate-FriendlyC
     .ContinueOnError() // We do not want this task to fail the build
     .Does(() => RequireTool(BuildParameters.IsDotNetBuild || BuildParameters.PreferDotNetGlobalToolUsage ? ToolSettings.ReportGeneratorGlobalTool : ToolSettings.ReportGeneratorTool, () => {
         var coverageFiles = GetFiles(BuildParameters.Paths.Directories.TestCoverage + "/coverlet/*.xml");
-        if (FileExists(BuildParameters.Paths.Files.TestCoverageOutputFilePath))
-        {
-            coverageFiles += BuildParameters.Paths.Files.TestCoverageOutputFilePath;
-        }
 
         if (coverageFiles.Any())
         {
@@ -487,45 +414,10 @@ BuildParameters.Tasks.GenerateLocalCoverageReportTask = Task("Generate-FriendlyC
     })
 );
 
-BuildParameters.Tasks.GenerateLocalCoverageReportTask = Task("Convert-OpenCoverToLcov")
-    .WithCriteria(() => BuildParameters.ShouldRunReportGenerator, "Skipping because ReportGenarator is not enabled")
-    .WithCriteria(() => BuildParameters.ShouldRunTests, "Skipping because running tests is not enabled")
-    .WithCriteria(() => BuildParameters.BuildAgentOperatingSystem == PlatformFamily.Windows, "Skipping due to not running on Windows")
-    .ContinueOnError() // We do not want this task to fail the build
-    .Does(() => RequireTool(BuildParameters.IsDotNetBuild || BuildParameters.PreferDotNetGlobalToolUsage ? ToolSettings.ReportGeneratorGlobalTool : ToolSettings.ReportGeneratorTool, () => {
-        if (FileExists(BuildParameters.Paths.Files.TestCoverageOutputFilePath))
-        {
-            Information("Converting OpenCover TestCoverage file to lcov format...");
-
-            var settings = new ReportGeneratorSettings();
-
-            // Workaround until 0.38.5+ version of Cake is used in the Recipe
-            settings.ArgumentCustomization = args => args.Append("-reporttypes:lcov");
-
-            if (BuildParameters.IsDotNetBuild && BuildParameters.BuildAgentOperatingSystem != PlatformFamily.Windows)
-            {
-                // Workaround until 0.38.5+ version of cake is released
-                // https://github.com/cake-build/cake/pull/2824
-                settings.ToolPath = Context.Tools.Resolve("reportgenerator");
-            }
-
-            ReportGenerator(BuildParameters.Paths.Files.TestCoverageOutputFilePath, BuildParameters.Paths.Directories.TestCoverage, settings);
-        }
-        else
-        {
-            Warning("No coverage files was found, no local report is generated!");
-        }
-    })
-);
-
 BuildParameters.Tasks.TestTask = Task("Test")
     .WithCriteria(() => BuildParameters.ShouldRunTests, "Skipping because running tests is not enabled")
     .Does(() => {
         var coverageFiles = GetFiles(BuildParameters.Paths.Directories.TestCoverage + "/coverlet/*.xml");
-        if (FileExists(BuildParameters.Paths.Files.TestCoverageOutputFilePath))
-        {
-            coverageFiles += BuildParameters.Paths.Files.TestCoverageOutputFilePath;
-        }
 
         foreach (var coverageFile in coverageFiles)
         {
