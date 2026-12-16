@@ -126,7 +126,6 @@ public static class BuildParameters
     public static bool ShouldRunInspectCode { get; private set; }
     public static bool ShouldRunNuGet { get; private set; }
     public static bool ShouldRunNUnit { get; private set; }
-    public static bool ShouldRunOpenCover { get; private set; }
     public static bool ShouldRunReportGenerator { get; private set; }
     public static bool ShouldRunReportUnit { get; private set; }
     public static bool ShouldRunSonarQube { get; private set; }
@@ -260,7 +259,6 @@ public static class BuildParameters
         context.Information("ShouldRunInspectCode: {0}", BuildParameters.ShouldRunInspectCode);
         context.Information("ShouldRunNuGet: {0}", BuildParameters.ShouldRunNuGet);
         context.Information("ShouldRunNUnit: {0}", BuildParameters.ShouldRunNUnit);
-        context.Information("ShouldRunOpenCover: {0}", BuildParameters.ShouldRunOpenCover);
         context.Information("ShouldRunReportGenerator: {0}", BuildParameters.ShouldRunReportGenerator);
         context.Information("ShouldRunReportUnit: {0}", BuildParameters.ShouldRunReportUnit);
         context.Information("ShouldRunSonarQube: {0}", BuildParameters.ShouldRunSonarQube);
@@ -375,7 +373,6 @@ public static class BuildParameters
         bool shouldRunInspectCode = true,
         bool shouldRunNuGet = true,
         bool shouldRunNUnit = true,
-        bool shouldRunOpenCover = true,
         bool shouldRunReportGenerator = true,
         bool shouldRunReportUnit = true,
         bool shouldRunSonarQube = false,
@@ -705,13 +702,6 @@ public static class BuildParameters
         if (context.HasArgument("shouldRunNUnit"))
         {
             ShouldRunNUnit = context.Argument<bool>("shouldRunNUnit");
-        }
-
-        ShouldRunOpenCover = shouldRunOpenCover;
-
-        if (context.HasArgument("shouldRunOpenCover"))
-        {
-            ShouldRunOpenCover = context.Argument<bool>("shouldRunOpenCover");
         }
 
         ShouldRunPSScriptAnalyzer = shouldRunPSScriptAnalyzer;

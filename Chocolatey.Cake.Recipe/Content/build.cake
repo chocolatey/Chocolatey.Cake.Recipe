@@ -596,6 +596,8 @@ public class Builder
             BuildParameters.Tasks.TestTask.IsDependentOn("Test-xUnit");
             BuildParameters.Tasks.GenerateLocalCoverageReportTask.IsDependentOn("Test-NUnit");
             BuildParameters.Tasks.GenerateLocalCoverageReportTask.IsDependentOn("Test-xUnit");
+            BuildParameters.Tasks.ReportCodeCoverageMetricsTask.IsDependentOn("Test-NUnit");
+            BuildParameters.Tasks.ReportCodeCoverageMetricsTask.IsDependentOn("Test-xUnit");
             BuildParameters.Tasks.TestTask.IsDependentOn("Generate-FriendlyTestReport");
             BuildParameters.Tasks.TestTask.IsDependentOn("Generate-FriendlyCoverageReport");
             BuildParameters.Tasks.TestTask.IsDependentOn("Report-UnitTestResults");
@@ -611,6 +613,7 @@ public class Builder
             BuildParameters.Tasks.DotNetTestTask.IsDependentOn(prefix + "Build");
             BuildParameters.Tasks.TestTask.IsDependentOn(prefix + "Test");
             BuildParameters.Tasks.GenerateLocalCoverageReportTask.IsDependentOn(prefix + "Test");
+            BuildParameters.Tasks.ReportCodeCoverageMetricsTask.IsDependentOn(prefix + "Test");
             BuildParameters.Tasks.TestTask.IsDependentOn("Generate-FriendlyCoverageReport");
             BuildParameters.Tasks.TestTask.IsDependentOn("Report-UnitTestResults");
             BuildParameters.Tasks.TestTask.IsDependentOn("Report-Code-Coverage-Metrics");

@@ -34,7 +34,6 @@ public static class ToolSettings
     public static int MaxCpuCount { get; private set; }
     public static string MSBuildExtensionPackTool { get; private set; }
     public static string NUnitTool { get; private set; }
-    public static string OpenCoverTool { get; private set; }
     public static DirectoryPath OutputDirectory { get; private set; }
     public static string ReportGeneratorGlobalTool { get; private set; }
     public static string ReportGeneratorTool { get; private set; }
@@ -60,7 +59,6 @@ public static class ToolSettings
         string ilMergeTool = "#tool nuget:?package=ilmerge&version=3.0.41",
         string msbuildExtensionPackTool = "#tool nuget:?package=MSBuild.Extension.Pack&version=1.9.0",
         string nunitTool = "#tool nuget:?package=NUnit.ConsoleRunner&version=3.10.0",
-        string openCoverTool = "#tool nuget:?package=OpenCover&version=4.7.1221",
         string reportGeneratorGlobalTool = "#tool dotnet:?package=dotnet-reportgenerator-globaltool&version=4.8.5",
         string reportGeneratorTool = "#tool nuget:?package=ReportGenerator&version=5.1.6",
         string reportUnitTool = "#tool nuget:?package=ReportUnit&version=1.2.1",
@@ -81,7 +79,6 @@ public static class ToolSettings
         ILMergeTool = ilMergeTool;
         MSBuildExtensionPackTool = msbuildExtensionPackTool;
         NUnitTool = nunitTool;
-        OpenCoverTool = openCoverTool;
         ReportGeneratorGlobalTool = reportGeneratorGlobalTool;
         ReportGeneratorTool = reportGeneratorTool;
         ReportUnitTool = reportUnitTool;
@@ -119,7 +116,7 @@ public static class ToolSettings
         OutputDirectory = outputDirectory;
         PSScriptAnalyzerExcludePaths = scriptAnalyzerExcludePaths ?? new List<String> { "tools",  "code_drop", @"src\*\bin\Debug", @"Source\*\bin\Debug", @"src\*\bin\Release", @"Source\*\bin\Release", @"src\packages", @"Source\packages" };
         TestCoverageExcludeByAttribute = testCoverageExcludeByAttribute ?? "*.ExcludeFromCodeCoverage*";
-        TestCoverageExcludeByFile = testCoverageExcludeByFile ?? "*/*Designer.cs;*/*.g.cs;*/*.g.i.cs";
+        TestCoverageExcludeByFile = testCoverageExcludeByFile ?? "**/*Designer.cs;**/*.g.cs;**/*.g.i.cs;**/*.cshtml";
         TestCoverageFilter = testCoverageFilter ?? string.Format("+[{0}*]* +[{1}*]* -[*.tests]* -[*.Tests]*", BuildParameters.Title, BuildParameters.Title.ToLowerInvariant());
 
         // We only use MSBuild when running on Windows. Elsewhere, we use XBuild when required. As a result,
