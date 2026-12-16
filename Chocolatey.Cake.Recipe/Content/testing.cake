@@ -57,36 +57,11 @@ BuildParameters.Tasks.TestNUnitTask = Task("Test-NUnit")
                             + GetFiles(BuildParameters.Paths.Directories.PublishedNUnitTests + BuildParameters.IntegrationTestAssemblyFilePattern);
         }
 
-        if (BuildParameters.BuildAgentOperatingSystem == PlatformFamily.Windows && BuildParameters.ShouldRunOpenCover)
-        {
-            Information("Running OpenCover and NUnit...");
+        Information("Running NUnit...");
 
-            RequireTool(ToolSettings.OpenCoverTool, () => {
-                OpenCover(tool => {
-                    tool.NUnit3(assembliesToTest, new NUnit3Settings {
-                        Work = BuildParameters.Paths.Directories.NUnitTestResults
-                    });
-                },
-                BuildParameters.Paths.Files.TestCoverageOutputFilePath,
-                new OpenCoverSettings
-                {
-                    OldStyle = true,
-                    ReturnTargetCodeOffset = 0
-                }
-                    .WithFilter(ToolSettings.TestCoverageFilter)
-                    .ExcludeByAttribute(ToolSettings.TestCoverageExcludeByAttribute)
-                    .ExcludeByFile(ToolSettings.TestCoverageExcludeByFile));
-            });
-        }
-        else
-        {
-            Information("Running NUnit...");
-
-            // OpenCover doesn't work on anything non-windows, so let's just run NUnit by itself
-            NUnit3(assembliesToTest, new NUnit3Settings {
-                Work = BuildParameters.Paths.Directories.NUnitTestResults
-            });
-        }
+        NUnit3(assembliesToTest, new NUnit3Settings {
+            Work = BuildParameters.Paths.Directories.NUnitTestResults
+        });
     })
 ).OnError((exception) =>
 {
@@ -129,40 +104,13 @@ BuildParameters.Tasks.TestxUnitTask = Task("Test-xUnit")
                             + GetFiles(BuildParameters.Paths.Directories.PublishedxUnitTests + BuildParameters.IntegrationTestAssemblyFilePattern);
         }
 
-        if (BuildParameters.BuildAgentOperatingSystem == PlatformFamily.Windows && BuildParameters.ShouldRunOpenCover)
-        {
-            Information("Running OpenCover and xUnit...");
+        Information("Running xUnit...");
 
-            RequireTool(ToolSettings.OpenCoverTool, () => {
-                OpenCover(tool => {
-                    tool.XUnit2(assembliesToTest, new XUnit2Settings {
-                        OutputDirectory = BuildParameters.Paths.Directories.xUnitTestResults,
-                        XmlReport = true,
-                        NoAppDomain = true
-                    });
-                },
-                BuildParameters.Paths.Files.TestCoverageOutputFilePath,
-                new OpenCoverSettings
-                {
-                    OldStyle = true,
-                    ReturnTargetCodeOffset = 0
-                }
-                    .WithFilter(ToolSettings.TestCoverageFilter)
-                    .ExcludeByAttribute(ToolSettings.TestCoverageExcludeByAttribute)
-                    .ExcludeByFile(ToolSettings.TestCoverageExcludeByFile));
-            });
-        }
-        else
-        {
-            Information("Running xUnit...");
-
-            // OpenCover doesn't work on anything non-windows, so let's just run xUnit by itself
-            XUnit2(assembliesToTest, new XUnit2Settings {
-                OutputDirectory = BuildParameters.Paths.Directories.xUnitTestResults,
-                XmlReport = true,
-                NoAppDomain = true
-            });
-        }
+        XUnit2(assembliesToTest, new XUnit2Settings {
+            OutputDirectory = BuildParameters.Paths.Directories.xUnitTestResults,
+            XmlReport = true,
+            NoAppDomain = true
+        });
     })
 ).OnError((exception) =>
 {
@@ -245,7 +193,7 @@ BuildParameters.Tasks.DotNetTestTask = Task("DotNetTest")
 
             var parsedProject = ParseProject(project, BuildParameters.Configuration);
             var coverletPackage = parsedProject.GetPackage("coverlet.msbuild");
-            bool shouldAddSourceLinkArgument = false; // Set it to false by default due to OpenCover
+            bool shouldAddSourceLinkArgument = false; // Set it to false by default
 
             if (coverletPackage != null)
             {
@@ -276,32 +224,11 @@ BuildParameters.Tasks.DotNetTestTask = Task("DotNetTest")
                 coverletSettings.CoverletOutputName = parsedProject.RootNameSpace.Replace('.', '-');
                 DotNetCoreTest(project.FullPath, settings, coverletSettings);
             }
-            else if (BuildParameters.BuildAgentOperatingSystem != PlatformFamily.Windows || !BuildParameters.ShouldRunOpenCover)
+            else
             {
                 Information("Invoking Test Action..");
 
                 testAction(Context);
-            }
-            else
-            {
-                Information("Running OpenCover...");
-
-                // We can not use msbuild properties together with opencover
-                settings.ArgumentCustomization = null;
-
-                RequireTool(ToolSettings.OpenCoverTool, () => {
-                    OpenCover(testAction,
-                        BuildParameters.Paths.Files.TestCoverageOutputFilePath,
-                        new OpenCoverSettings {
-                            ReturnTargetCodeOffset = 0,
-                            OldStyle = true,
-                            Register = "user",
-                            MergeOutput = FileExists(BuildParameters.Paths.Files.TestCoverageOutputFilePath)
-                        }
-                        .WithFilter(ToolSettings.TestCoverageFilter)
-                        .ExcludeByAttribute(ToolSettings.TestCoverageExcludeByAttribute)
-                        .ExcludeByFile(ToolSettings.TestCoverageExcludeByFile));
-                });
             }
         }
 }).OnError((exception) =>
@@ -360,42 +287,124 @@ BuildParameters.Tasks.ReportUnitTestResultsTask = Task("Report-UnitTestResults")
         }
 });
 
+// The classes, methods, sequence points, and branch points found in a set of
+// OpenCover coverage files, with each one counted once.
+public class CoverageTotals
+{
+    public double VisitedClasses { get; set; }
+    public double Classes { get; set; }
+    public double VisitedMethods { get; set; }
+    public double Methods { get; set; }
+    public double VisitedSequencePoints { get; set; }
+    public double SequencePoints { get; set; }
+    public double VisitedBranchPoints { get; set; }
+    public double BranchPoints { get; set; }
+}
+
+private void MarkVisited(Dictionary<string, bool> items, string key, bool visited)
+{
+    bool alreadyVisited;
+    items[key] = items.TryGetValue(key, out alreadyVisited) ? (alreadyVisited || visited) : visited;
+}
+
+// Several test projects can cover the same assembly, and each one writes its own
+// coverage file. This merges the files by identity: a class, method, sequence point,
+// or branch point seen in more than one file is counted once, and it is visited if
+// any file visited it. A method is only counted when it has sequence points, and a
+// class only when it has such a method. The parts of a partial class, which Coverlet
+// lists separately, are counted as one class, and branch points are counted from the
+// individual entries, so the totals can be slightly lower than Coverlet's own summary.
+private CoverageTotals AggregateCoverage(IEnumerable<FilePath> coverageFiles)
+{
+    var classes = new Dictionary<string, bool>();
+    var methods = new Dictionary<string, bool>();
+    var sequencePoints = new Dictionary<string, bool>();
+    var branchPoints = new Dictionary<string, bool>();
+
+    foreach (var coverageFile in coverageFiles)
+    {
+        XDocument doc = XDocument.Load(coverageFile.FullPath);
+
+        foreach (var module in doc.Descendants("Module"))
+        {
+            var moduleName = (string)module.Element("ModuleName");
+
+            foreach (var cls in module.Descendants("Class"))
+            {
+                var classKey = moduleName + "|" + (string)cls.Element("FullName");
+
+                foreach (var method in cls.Descendants("Method"))
+                {
+                    var methodKey = classKey + "|" + (string)method.Element("Name");
+                    var points = method.Elements("SequencePoints").Elements("SequencePoint").ToList();
+
+                    if (points.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    var methodVisited = false;
+
+                    foreach (var point in points)
+                    {
+                        var visited = Convert.ToInt64(point.Attribute("vc").Value) > 0;
+                        var pointKey = methodKey + "|" + (string)point.Attribute("sl") + ":" + (string)point.Attribute("sc")
+                            + ":" + (string)point.Attribute("el") + ":" + (string)point.Attribute("ec");
+
+                        MarkVisited(sequencePoints, pointKey, visited);
+                        methodVisited = methodVisited || visited;
+                    }
+
+                    foreach (var branch in method.Elements("BranchPoints").Elements("BranchPoint"))
+                    {
+                        var branchKey = methodKey + "|" + (string)branch.Attribute("offset") + ":" + (string)branch.Attribute("path")
+                            + ":" + (string)branch.Attribute("offsetend");
+
+                        MarkVisited(branchPoints, branchKey, Convert.ToInt64(branch.Attribute("vc").Value) > 0);
+                    }
+
+                    MarkVisited(methods, methodKey, methodVisited);
+                    MarkVisited(classes, classKey, methodVisited);
+                }
+            }
+        }
+    }
+
+    return new CoverageTotals
+    {
+        VisitedClasses = classes.Values.Count(v => v),
+        Classes = classes.Count,
+        VisitedMethods = methods.Values.Count(v => v),
+        Methods = methods.Count,
+        VisitedSequencePoints = sequencePoints.Values.Count(v => v),
+        SequencePoints = sequencePoints.Count,
+        VisitedBranchPoints = branchPoints.Values.Count(v => v),
+        BranchPoints = branchPoints.Count
+    };
+}
+
 BuildParameters.Tasks.ReportCodeCoverageMetricsTask = Task("Report-Code-Coverage-Metrics")
-    .IsDependentOn("Convert-OpenCoverToLcov")
     .WithCriteria(() => BuildParameters.ShouldReportCodeCoverageMetrics, "Skipping because reporting of code coverage metrics is not enabled")
     .WithCriteria(() => BuildParameters.ShouldRunTests, "Skipping because running tests is not enabled")
     .WithCriteria(() => BuildSystem.IsRunningOnTeamCity, "Skipping due to not running on TeamCity")
     .ContinueOnError() // We do not want this task to fail the build
     .Does(() => {
         var coverageFiles = GetFiles(BuildParameters.Paths.Directories.TestCoverage + "/coverlet/*.xml");
-        if (FileExists(BuildParameters.Paths.Files.TestCoverageOutputFilePath))
-        {
-            coverageFiles += BuildParameters.Paths.Files.TestCoverageOutputFilePath;
-        }
 
-        double totalVisitedClasses = 0.0;
-        double totalClasses = 0.0;
-        double totalVisitedMethods = 0.0;
-        double totalMethods = 0.0;
-        double totalVisitedSequencePoints = 0.0;
-        double totalSequencePoints = 0.0;
-        double totalVisitedBranchPoints = 0.0;
-        double totalBranchPoints = 0.0;
+        // Each class, method, sequence point, and branch point is counted once, even
+        // when several test projects cover the same assembly, and it is visited if any
+        // of the coverage files visited it. Adding up the summary of each file would
+        // count a shared assembly once per test project.
+        var totals = AggregateCoverage(coverageFiles);
 
-        foreach(var coverageFile in coverageFiles)
-        {
-            XDocument doc = XDocument.Load(coverageFile.FullPath);
-            XElement summary = doc.XPathSelectElement("/CoverageSession/Summary");
-
-            totalVisitedClasses += Convert.ToDouble(summary.Attribute("visitedClasses").Value);
-            totalClasses += Convert.ToDouble(summary.Attribute("numClasses").Value);
-            totalVisitedMethods += Convert.ToDouble(summary.Attribute("visitedMethods").Value);
-            totalMethods += Convert.ToDouble(summary.Attribute("numMethods").Value);
-            totalVisitedSequencePoints += Convert.ToDouble(summary.Attribute("visitedSequencePoints").Value);
-            totalSequencePoints += Convert.ToDouble(summary.Attribute("numSequencePoints").Value);
-            totalVisitedBranchPoints += Convert.ToDouble(summary.Attribute("visitedBranchPoints").Value);
-            totalBranchPoints += Convert.ToDouble(summary.Attribute("numBranchPoints").Value);
-        }
+        double totalVisitedClasses = totals.VisitedClasses;
+        double totalClasses = totals.Classes;
+        double totalVisitedMethods = totals.VisitedMethods;
+        double totalMethods = totals.Methods;
+        double totalVisitedSequencePoints = totals.VisitedSequencePoints;
+        double totalSequencePoints = totals.SequencePoints;
+        double totalVisitedBranchPoints = totals.VisitedBranchPoints;
+        double totalBranchPoints = totals.BranchPoints;
 
         // Classes.
         ReportCoverageMetric(
@@ -437,10 +446,19 @@ private void ReportCoverageMetric(
     string tcTotalKey,
     string tcCoverageKey)
 {
-    double coverage = (totalVisited / total) * 100;
-
     Information($"##teamcity[buildStatisticValue key='{tcVisitedKey}' value='{totalVisited}']");
     Information($"##teamcity[buildStatisticValue key='{tcTotalKey}' value='{total}']");
+
+    if (total <= 0)
+    {
+        // Nothing was measured, so there is no percentage to report. Dividing
+        // zero by zero gives NaN, which TeamCity rejects with a warning.
+        Information($"Not reporting '{tcCoverageKey}' because there was nothing to measure.");
+        return;
+    }
+
+    double coverage = (totalVisited / total) * 100;
+
     Information($"##teamcity[buildStatisticValue key='{tcCoverageKey}' value='{coverage}']");
 }
 
@@ -450,10 +468,6 @@ BuildParameters.Tasks.GenerateLocalCoverageReportTask = Task("Generate-FriendlyC
     .ContinueOnError() // We do not want this task to fail the build
     .Does(() => RequireTool(BuildParameters.IsDotNetBuild || BuildParameters.PreferDotNetGlobalToolUsage ? ToolSettings.ReportGeneratorGlobalTool : ToolSettings.ReportGeneratorTool, () => {
         var coverageFiles = GetFiles(BuildParameters.Paths.Directories.TestCoverage + "/coverlet/*.xml");
-        if (FileExists(BuildParameters.Paths.Files.TestCoverageOutputFilePath))
-        {
-            coverageFiles += BuildParameters.Paths.Files.TestCoverageOutputFilePath;
-        }
 
         if (coverageFiles.Any())
         {
@@ -487,45 +501,10 @@ BuildParameters.Tasks.GenerateLocalCoverageReportTask = Task("Generate-FriendlyC
     })
 );
 
-BuildParameters.Tasks.GenerateLocalCoverageReportTask = Task("Convert-OpenCoverToLcov")
-    .WithCriteria(() => BuildParameters.ShouldRunReportGenerator, "Skipping because ReportGenarator is not enabled")
-    .WithCriteria(() => BuildParameters.ShouldRunTests, "Skipping because running tests is not enabled")
-    .WithCriteria(() => BuildParameters.BuildAgentOperatingSystem == PlatformFamily.Windows, "Skipping due to not running on Windows")
-    .ContinueOnError() // We do not want this task to fail the build
-    .Does(() => RequireTool(BuildParameters.IsDotNetBuild || BuildParameters.PreferDotNetGlobalToolUsage ? ToolSettings.ReportGeneratorGlobalTool : ToolSettings.ReportGeneratorTool, () => {
-        if (FileExists(BuildParameters.Paths.Files.TestCoverageOutputFilePath))
-        {
-            Information("Converting OpenCover TestCoverage file to lcov format...");
-
-            var settings = new ReportGeneratorSettings();
-
-            // Workaround until 0.38.5+ version of Cake is used in the Recipe
-            settings.ArgumentCustomization = args => args.Append("-reporttypes:lcov");
-
-            if (BuildParameters.IsDotNetBuild && BuildParameters.BuildAgentOperatingSystem != PlatformFamily.Windows)
-            {
-                // Workaround until 0.38.5+ version of cake is released
-                // https://github.com/cake-build/cake/pull/2824
-                settings.ToolPath = Context.Tools.Resolve("reportgenerator");
-            }
-
-            ReportGenerator(BuildParameters.Paths.Files.TestCoverageOutputFilePath, BuildParameters.Paths.Directories.TestCoverage, settings);
-        }
-        else
-        {
-            Warning("No coverage files was found, no local report is generated!");
-        }
-    })
-);
-
 BuildParameters.Tasks.TestTask = Task("Test")
     .WithCriteria(() => BuildParameters.ShouldRunTests, "Skipping because running tests is not enabled")
     .Does(() => {
         var coverageFiles = GetFiles(BuildParameters.Paths.Directories.TestCoverage + "/coverlet/*.xml");
-        if (FileExists(BuildParameters.Paths.Files.TestCoverageOutputFilePath))
-        {
-            coverageFiles += BuildParameters.Paths.Files.TestCoverageOutputFilePath;
-        }
 
         foreach (var coverageFile in coverageFiles)
         {
