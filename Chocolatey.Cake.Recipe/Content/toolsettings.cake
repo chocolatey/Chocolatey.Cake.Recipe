@@ -116,7 +116,7 @@ public static class ToolSettings
         OutputDirectory = outputDirectory;
         PSScriptAnalyzerExcludePaths = scriptAnalyzerExcludePaths ?? new List<String> { "tools",  "code_drop", @"src\*\bin\Debug", @"Source\*\bin\Debug", @"src\*\bin\Release", @"Source\*\bin\Release", @"src\packages", @"Source\packages" };
         TestCoverageExcludeByAttribute = testCoverageExcludeByAttribute ?? "*.ExcludeFromCodeCoverage*";
-        TestCoverageExcludeByFile = testCoverageExcludeByFile ?? "*/*Designer.cs;*/*.g.cs;*/*.g.i.cs";
+        TestCoverageExcludeByFile = testCoverageExcludeByFile ?? "**/*Designer.cs;**/*.g.cs;**/*.g.i.cs";
         TestCoverageFilter = testCoverageFilter ?? string.Format("+[{0}*]* +[{1}*]* -[*.tests]* -[*.Tests]*", BuildParameters.Title, BuildParameters.Title.ToLowerInvariant());
 
         // We only use MSBuild when running on Windows. Elsewhere, we use XBuild when required. As a result,
